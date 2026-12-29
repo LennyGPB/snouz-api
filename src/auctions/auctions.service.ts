@@ -63,7 +63,7 @@ export class Auctions implements OnApplicationBootstrap, OnModuleDestroy {
   private async announceOpen() {
     if (!(await this.catalog.publicView()).features.push) return;
     const devices = await this.db.deviceToken.findMany({ where: { player: { notifyAuction: true, bannedAt: null } }, select: { token: true, player: { select: { lang: true } } } });
-    await this.notices.sendPush(devices.map((d) => ({ to: d.token, ...PUSH[d.player.lang === 'en' ? 'en' : 'fr'].AUCTION_OPEN })));
+    await this.notices.sendPush(devices.map((d) => ({ to: d.token, ...PUSH[d.player.lang === 'en' ? 'en' : 'fr'].AUCTION_OPEN, data: { type: 'AUCTION_OPEN' } })));
   }
 
   static minNext(a: Pick<Auction, 'leadAmount' | 'startPrice' | 'stepPercent'>) {
