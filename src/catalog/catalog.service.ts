@@ -2,10 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { createHmac, randomInt } from 'node:crypto';
 import { env, isProd } from '../config/env.js';
 import { Db } from '../db/db.service.js';
-import type { Blob, Rarity } from '../generated/prisma/client.js';
+import type { Blob, Pack, Rarity } from '../generated/prisma/client.js';
 import { DEFAULTS, settingsSchema, type SettingKey, type Settings } from './settings.js';
 
-type Etat = { blobs: Blob[]; settings: Settings };
+type Etat = { blobs: Blob[]; settings: Settings; packs: Pack[] };
+/** Un pack n'est en vente que s'il a un prix et un produit dans les magasins. */
+const forSale = (p: Pack) => p.price !== null && p.productId !== null;
 export const RARITIES: Rarity[] = ['COMMON', 'RARE', 'EPIC', 'LEGENDARY'];
 
 /** Blobs, chances et réglages, gardés en mémoire. Rechargés seulement quand l'admin les modifie. */
@@ -28,14 +30,14 @@ export class Catalog {
   }
 
   private async load(): Promise<Etat> {
-    const [blobs, rows] = await Promise.all([this.db.blob.findMany({ orderBy: { position: 'asc' } }), this.db.setting.findMany()]);
+    const [blobs, rows, packs] = await Promise.all([this.db.blob.findMany({ orderBy: { position: 'asc' } }), this.db.setting.findMany(), this.db.pack.findMany({ orderBy: { size: 'asc' } })]);
     const saved = Object.fromEntries(rows.map((r) => [r.key, r.value]));
     const settings = { ...DEFAULTS };
     for (const key of Object.keys(DEFAULTS) as SettingKey[]) {
       const lu = settingsSchema.shape[key].safeParse({ ...DEFAULTS[key], ...(saved[key] as object) });
       if (lu.success) Object.assign(settings, { [key]: lu.data });
     }
-    return { blobs, settings };
+    return { blobs, settings, packs };
   }
 
   async settings() {
@@ -50,10 +52,21 @@ export class Catalog {
     return (await this.get()).blobs.filter((b) => b.active);
   }
 
+  async packs() {
+    return (await this.get()).packs;
+  }
+
+  /** Le pack en vente sous ce produit. Rien tant que les achats sont coupés. */
+  async packOf(productId: string) {
+    const { packs, settings } = await this.get();
+    return this.purchasesReady(settings.features.purchases) ? packs.find((p) => forSale(p) && p.productId === productId) : undefined;
+  }
+
   /** Ce que l'app a le droit de savoir. Une fonction sans sa clé reste coupée, même si l'admin l'allume. */
   async publicView() {
-    const { settings: s } = await this.get();
+    const { settings: s, packs } = await this.get();
     const f = s.features;
+    const selling = this.purchasesReady(f.purchases);
     return {
       blobs: (await this.activeBlobs()).map((b) => ({
         id: b.id,
@@ -71,13 +84,13 @@ export class Catalog {
         market: f.market,
         trades: f.trades,
         auctions: f.auctions,
-        purchases: this.purchasesReady(f.purchases),
+        purchases: selling,
         google: f.google && env.GOOGLE_CLIENT_IDS.length > 0,
         apple: f.apple && !!env.APPLE_BUNDLE_ID,
         push: f.push && !!env.EXPO_ACCESS_TOKEN,
         emailCode: this.codeReady(f.emailCode),
       },
-      productId: this.purchasesReady(f.purchases) ? env.PURCHASE_PRODUCT_ID : null,
+      packs: packs.map((p) => (selling && forSale(p) ? { size: p.size, productId: p.productId, price: p.price } : { size: p.size, productId: null, price: null })),
     };
   }
 
@@ -91,7 +104,7 @@ export class Catalog {
   }
 
   private purchasesReady(on: boolean) {
-    return on && !!env.PURCHASE_PRODUCT_ID && (!!env.APPLE_BUNDLE_ID || !!(env.ANDROID_PACKAGE_NAME && env.GOOGLE_SERVICE_ACCOUNT_JSON));
+    return on && (!!env.APPLE_BUNDLE_ID || !!(env.ANDROID_PACKAGE_NAME && env.GOOGLE_SERVICE_ACCOUNT_JSON));
   }
 
   async purchasesOn() {

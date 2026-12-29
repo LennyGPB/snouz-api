@@ -26,7 +26,6 @@ const schema = z
     EMAIL_FROM: z.string().default('Snouz <bonjour@exemple.fr>'),
     GOOGLE_CLIENT_IDS: liste,
     APPLE_BUNDLE_ID: texte,
-    PURCHASE_PRODUCT_ID: texte,
     APPLE_ENVIRONMENT: z.enum(['Production', 'Sandbox']).default('Production'),
     ANDROID_PACKAGE_NAME: texte,
     GOOGLE_SERVICE_ACCOUNT_JSON: texte,

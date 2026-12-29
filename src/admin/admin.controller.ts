@@ -41,6 +41,22 @@ const emailBody = z.strictObject({
 const loginBody = emailBody.extend({ password: z.string().max(PASSWORD_MAX).optional() });
 const codeBody = emailBody.extend({ code: z.string().regex(/^\d{6}$/) });
 const settingsBody = z.record(z.string().max(30), z.string().max(100));
+/** Prix écrit en euros, gardé en centimes. Un champ vide veut dire « pas encore ». */
+const packBody = z.strictObject({
+  csrf: z.string().max(100),
+  price: z
+    .string()
+    .trim()
+    .regex(/^(\d{1,3}([.,]\d{1,2})?)?$/)
+    .transform((v) => (v === '' ? null : Math.round(Number(v.replace(',', '.')) * 100)))
+    .refine((v) => v === null || v > 0),
+  productId: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9][a-z0-9._]{0,99}$|^$/)
+    .transform((v) => v || null),
+});
+const packSize = z.coerce.number().int().min(1).max(100);
 const settingKey = z.enum(Object.keys(settingsSchema.shape) as [SettingKey, ...SettingKey[]]);
 
 function cookie(req: Request, name: string) {
@@ -233,7 +249,7 @@ export class AdminController {
 
   @Get('reglages')
   settings(@Req() req: Request, @Res() res: Response) {
-    return this.show(req, res, async (ctx) => views.settingsView(ctx, await this.catalog.settings()));
+    return this.show(req, res, async (ctx) => views.settingsView(ctx, await this.catalog.settings(), await this.catalog.packs()));
   }
 
   @Post('reglages/:key')
@@ -246,6 +262,16 @@ export class AdminController {
         ? Object.fromEntries(Object.keys(settingsSchema.shape.features.shape).map((k) => [k, values[k] === '1']))
         : Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim() === '' ? NaN : Number(v)]));
     await this.act(res, '/admin/reglages', () => this.admin.saveSettings(adminId, key, raw));
+  }
+
+  @Post('packs/:size')
+  async pack(@Req() req: Request, @Res() res: Response, @Param('size', { schema: packSize }) size: number, @Body({ schema: settingsBody }) b: z.infer<typeof settingsBody>) {
+    const { adminId } = await this.who(req, b.csrf);
+    await this.act(res, '/admin/reglages', async () => {
+      const lu = packBody.safeParse(b);
+      if (!lu.success) throw new AppError('BAD_REQUEST');
+      await this.admin.savePack(adminId, size, { price: lu.data.price, productId: lu.data.productId });
+    });
   }
 
   @Get('journal')

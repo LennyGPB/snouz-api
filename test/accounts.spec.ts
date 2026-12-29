@@ -161,11 +161,11 @@ describe('session', () => {
       expect(r.body.code).toBe('FEATURE_OFF');
     }
     for (const store of ['APPLE', 'GOOGLE']) {
-      expect((await p.post('/purchases', { store, receipt: 'x'.repeat(50) }).expect(403)).body.code).toBe('FEATURE_OFF');
+      expect((await p.post('/purchases', { store, productId: 'bulles.3', receipt: 'x'.repeat(50) }).expect(403)).body.code).toBe('FEATURE_OFF');
     }
     // Même allumés dans l'admin, sans clé ils restent coupés.
     await w.set('features', { purchases: true, emailCode: true });
-    await p.post('/purchases', { store: 'APPLE', receipt: 'x'.repeat(50) }).expect(403);
+    await p.post('/purchases', { store: 'APPLE', productId: 'bulles.3', receipt: 'x'.repeat(50) }).expect(403);
     await w.set('features', { emailCode: true });
     expect(await w.db.copy.count({ where: { origin: 'PAID' } })).toBe(0);
   });

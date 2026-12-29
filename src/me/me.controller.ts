@@ -14,7 +14,7 @@ const prefs = z
 const device = z.strictObject({ token: z.string().regex(/^Expo(nent)?PushToken\[[\w-]{10,60}\]$/), platform: z.enum(['ios', 'android']) });
 const oldDevice = z.strictObject({ token: z.string().max(100) });
 const paged = z.strictObject({ cursor });
-const purchase = z.strictObject({ store: z.enum(['APPLE', 'GOOGLE']), receipt: z.string().min(10).max(20_000) });
+const purchase = z.strictObject({ store: z.enum(['APPLE', 'GOOGLE']), productId: z.string().min(1).max(100), receipt: z.string().min(10).max(20_000) });
 
 @Controller()
 export class MeController {
@@ -90,6 +90,6 @@ export class MeController {
   @Limit('achat', 10)
   @Post('purchases')
   buy(@CurrentPlayer() me: Me, @Body({ schema: purchase }) b: z.infer<typeof purchase>) {
-    return this.purchases.open(me.id, b.store, b.receipt);
+    return this.purchases.open(me.id, b);
   }
 }

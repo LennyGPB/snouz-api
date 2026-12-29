@@ -194,9 +194,28 @@ describe('signalements et réglages', () => {
     expect((await p.get('/home')).body.catalog.features).toMatchObject({ market: true, trades: false, auctions: true });
   });
 
+  it('les packs : prix en euros, champ vide, valeurs folles et produit en double', async () => {
+    await post('/admin/packs/3', { price: '2,99', productId: 'bulles.3' }).expect('location', '/admin/reglages');
+    expect(await w.db.pack.findUnique({ where: { size: 3 } })).toMatchObject({ price: 299, productId: 'bulles.3' });
+    expect((await agent.get('/admin/reglages')).text).toContain('value="2.99"');
+    for (const faux of [
+      { price: '-1', productId: 'a' },
+      { price: '0', productId: 'a' },
+      { price: 'gratuit', productId: 'a' },
+      { price: '1', productId: 'bulles.3' },
+      { price: '1', productId: 'pas bon' },
+    ])
+      await post('/admin/packs/10', faux).expect('location', '/admin/reglages?erreur=1');
+    await post('/admin/packs/7', { price: '1', productId: 'sept' }).expect('location', '/admin/reglages?erreur=1');
+    expect(await w.db.pack.findUnique({ where: { size: 10 } })).toMatchObject({ price: null, productId: null });
+    await post('/admin/packs/3', { price: '', productId: '' }).expect('location', '/admin/reglages');
+    expect(await w.db.pack.findUnique({ where: { size: 3 } })).toMatchObject({ price: null, productId: null });
+  });
+
   it('chaque action est dans le journal', async () => {
     const actions = new Set((await w.db.adminLog.findMany()).map((l) => l.action));
-    for (const a of ['enchère créée', 'enchère modifiée', 'enchère activée', 'enchère désactivée', 'enchère annulée', 'joueur banni', 'nom à changer', 'réglage chances', 'réglage features']) expect(actions).toContain(a);
+    for (const a of ['enchère créée', 'enchère modifiée', 'enchère activée', 'enchère désactivée', 'enchère annulée', 'joueur banni', 'nom à changer', 'réglage chances', 'réglage features', 'pack modifié'])
+      expect(actions).toContain(a);
     expect((await agent.get('/admin/journal').expect(200)).text).toContain('joueur banni');
   });
 });

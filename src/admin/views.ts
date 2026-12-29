@@ -1,4 +1,4 @@
-import type { Blob } from '../generated/prisma/client.js';
+import type { Blob, Pack } from '../generated/prisma/client.js';
 import type { Settings } from '../catalog/settings.js';
 import { toParis } from '../common/clock.js';
 import type { Admin } from './admin.service.js';
@@ -185,23 +185,34 @@ export const LABELS: Record<string, string> = {
   push: 'Notifications téléphone',
   emailCode: 'Code par e-mail à la place du mot de passe',
 };
-export const settingsView = (ctx: Ctx, s: Settings) =>
+export const settingsView = (ctx: Ctx, s: Settings, packs: Pack[]) =>
   layout(
     'Réglages',
-    html`${(Object.keys(TITRES) as (keyof Settings)[]).map(
-      (key) =>
-        html`<section>
-          <h2>${TITRES[key]}</h2>
-          <form method="post" action="/admin/reglages/${key}">
-            ${cache(ctx)}${Object.entries(s[key]).map(([k, v]) =>
-              typeof v === 'boolean'
-                ? html`<label><input type="checkbox" name="${k}" value="1" ${v && html`checked`} /> ${LABELS[k]}</label>`
-                : html`<label>${LABELS[k]}<input type="number" step="any" name="${k}" value="${v}" required /></label>`,
-            )}<br /><button class="main">Enregistrer</button>
-          </form>
-          ${key === 'features' && html`<p class="petit">Achats, Google, Apple et notifications restent coupés tant que leurs clés manquent dans le fichier .env de l’API.</p>`}
-        </section>`,
-    )}`,
+    html`<section>
+        <h2>Packs de bulles</h2>
+        ${packs.map(
+          (p) =>
+            html`<form method="post" action="/admin/packs/${p.size}">
+              ${cache(ctx)}<label>Pack de ${p.size}, prix (€)<input name="price" inputmode="decimal" value="${p.price !== null && (p.price / 100).toFixed(2)}" /></label
+              ><label>Produit dans les magasins<input name="productId" value="${p.productId}" /></label><button class="main">Enregistrer</button>
+            </form>`,
+        )}
+        <p class="petit">Mets le même prix et le même produit chez Apple et chez Google : ce sont eux qui font payer. Un champ vide : le pack affiche « Bientôt ».</p>
+      </section>
+      ${(Object.keys(TITRES) as (keyof Settings)[]).map(
+        (key) =>
+          html`<section>
+            <h2>${TITRES[key]}</h2>
+            <form method="post" action="/admin/reglages/${key}">
+              ${cache(ctx)}${Object.entries(s[key]).map(([k, v]) =>
+                typeof v === 'boolean'
+                  ? html`<label><input type="checkbox" name="${k}" value="1" ${v && html`checked`} /> ${LABELS[k]}</label>`
+                  : html`<label>${LABELS[k]}<input type="number" step="any" name="${k}" value="${v}" required /></label>`,
+              )}<br /><button class="main">Enregistrer</button>
+            </form>
+            ${key === 'features' && html`<p class="petit">Achats, Google, Apple et notifications restent coupés tant que leurs clés manquent dans le fichier .env de l’API.</p>`}
+          </section>`,
+      )}`,
     'reglages',
     ctx,
   );

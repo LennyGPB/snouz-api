@@ -4,7 +4,7 @@ import { Auctions } from '../auctions/auctions.service.js';
 import { Catalog } from '../catalog/catalog.service.js';
 import { settingsSchema, type SettingKey } from '../catalog/settings.js';
 import { AppError } from '../common/errors.js';
-import { Db, type Tx } from '../db/db.service.js';
+import { Db, isDuplicate, type Tx } from '../db/db.service.js';
 import { dropTradesOn } from '../db/ledger.js';
 import { Prisma } from '../generated/prisma/client.js';
 
@@ -157,6 +157,22 @@ export class Admin {
       await tx.setting.upsert({ where: { key }, create: { key, value: lu.data }, update: { value: lu.data } });
       await this.log(tx, adminId, `réglage ${key}`, undefined, { avant: before, apres: lu.data });
     });
+    this.catalog.reload();
+  }
+
+  /** Prix en centimes. Vide : le pack affiche « Bientôt ». */
+  async savePack(adminId: string, size: number, data: { price: number | null; productId: string | null }) {
+    try {
+      await this.db.tx(async (tx) => {
+        const before = await tx.pack.findUnique({ where: { size }, select: { price: true, productId: true } });
+        if (!before) throw new AppError('NOT_FOUND');
+        await tx.pack.update({ where: { size }, data });
+        await this.log(tx, adminId, 'pack modifié', String(size), { avant: before, apres: data });
+      });
+    } catch (e) {
+      // Le même produit ne peut pas vendre deux packs.
+      throw isDuplicate(e) ? new AppError('BAD_REQUEST') : e;
+    }
     this.catalog.reload();
   }
 
