@@ -30,6 +30,17 @@ describe('bulles', () => {
     expect((await p.post('/bubbles/open').expect(403)).body.code).toBe('BUBBLE_LOCKED');
   });
 
+  it('la silhouette annoncée par /home est bien celle du blob qui sort', async () => {
+    for (let i = 0; i < 4; i++) {
+      const p = await w.player();
+      expect((await p.get('/home')).body.bubble.sleeping).toBeNull();
+      w.advance(DAY);
+      const { sleeping } = (await p.get('/home')).body.bubble;
+      expect((await p.get('/home')).body.bubble.sleeping).toBe(sleeping);
+      expect((await p.post('/bubbles/open').expect(201)).body.copy.blobId).toBe(sleeping);
+    }
+  });
+
   it('visiter un ami gagne la 2e bulle, une seule fois, sans gouttes', async () => {
     const [a, b] = [await w.player('Ana'), await w.player('Bob')];
     await w.befriend(a, b);
@@ -69,13 +80,13 @@ describe('bulles', () => {
     expect(n).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
   });
 
-  it('le tirage respecte les chances sur 200 000 essais', async () => {
+  it.each(['au hasard', 'avec un ticket'])('le tirage respecte les chances sur 200 000 essais, %s', async (mode) => {
     const catalog = w.app.get(Catalog);
     const N = 200_000;
     const rarete: Record<string, number> = {};
     const blob: Record<string, number> = {};
     for (let i = 0; i < N; i++) {
-      const b = await catalog.drawBlob();
+      const b = await catalog.drawBlob(mode === 'au hasard' ? undefined : `joueur:${i}:DAILY`);
       rarete[b.rarity] = (rarete[b.rarity] ?? 0) + 1;
       blob[b.id] = (blob[b.id] ?? 0) + 1;
     }

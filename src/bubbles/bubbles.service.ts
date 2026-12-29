@@ -36,9 +36,14 @@ export class Bubbles {
       tx.bubbleDay.findUnique({ where: { playerId_day: { playerId, day: t.date } } }),
     ]);
     const has = (kind: string) => draws.some((d) => d.kind === kind);
+    const first = has('DAILY') ? ('opened' as const) : ('ready' as const);
+    const second = has('EARNED') ? ('opened' as const) : earned ? ('ready' as const) : ('locked' as const);
+    const kind = first === 'ready' ? 'DAILY' : second === 'ready' ? 'EARNED' : null;
     return {
-      first: has('DAILY') ? ('opened' as const) : ('ready' as const),
-      second: has('EARNED') ? ('opened' as const) : earned ? ('ready' as const) : ('locked' as const),
+      first,
+      second,
+      /** Le blob endormi dans la bulle à ouvrir : l'app montre sa silhouette. */
+      sleeping: kind && (await this.catalog.drawBlob(ticket(playerId, t.key, kind))).id,
       nextAt: t.next,
       last: draws[0]?.copy ?? null,
     };
@@ -47,13 +52,13 @@ export class Bubbles {
   async open(playerId: string, key: string) {
     const t = await this.today();
     const { gains } = await this.catalog.settings();
-    const blob = await this.catalog.drawBlob();
     return this.db.action(playerId, key, 'open', async (tx) => {
       const me = await lockMe(tx, playerId);
       const { first, second } = await this.state(playerId, tx);
       if (first === 'opened' && second === 'opened') throw new AppError('NO_BUBBLE');
       if (first === 'opened' && second === 'locked') throw new AppError('BUBBLE_LOCKED');
       const kind = first === 'ready' ? 'DAILY' : 'EARNED';
+      const blob = await this.catalog.drawBlob(ticket(playerId, t.key, kind));
       const already = await tx.copy.count({ where: { ownerId: playerId, blobId: blob.id } });
       const copy = await hatch(tx, blob.id, 'FREE', playerId, t.now);
       await tx.draw.create({ data: { playerId, copyId: copy.id, kind, day: t.date, createdAt: t.now } });
@@ -100,5 +105,7 @@ export class Bubbles {
     });
   }
 }
+
+const ticket = (playerId: string, day: string, kind: 'DAILY' | 'EARNED') => `${playerId}:${day}:${kind}`;
 
 export const view = (c: Pick<Copy, 'id' | 'blobId' | 'number'>) => ({ id: c.id, blobId: c.blobId, number: c.number });

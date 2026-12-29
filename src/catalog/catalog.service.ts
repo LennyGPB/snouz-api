@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { randomInt } from 'node:crypto';
+import { createHmac, randomInt } from 'node:crypto';
 import { env } from '../config/env.js';
 import { Db } from '../db/db.service.js';
 import type { Blob, Rarity } from '../generated/prisma/client.js';
@@ -88,8 +88,13 @@ export class Catalog {
     return this.purchasesReady((await this.settings()).features.purchases);
   }
 
-  /** Tirage au sort : générateur cryptographique, côté serveur uniquement. */
-  async drawBlob(): Promise<Blob> {
+  /**
+   * Tirage au sort : générateur cryptographique, côté serveur uniquement.
+   * Avec un ticket (joueur, jour, bulle), le résultat est fixé d'avance par un secret du serveur :
+   * la Home peut montrer qui dort dans la bulle sans rien écrire en base.
+   */
+  async drawBlob(ticket?: string): Promise<Blob> {
+    const pick = (label: string, max: number) => (ticket ? createHmac('sha256', env.HASH_SECRET).update(`tirage:${ticket}:${label}`).digest().readUIntBE(0, 6) % max : randomInt(max));
     const { settings } = await this.get();
     const blobs = await this.activeBlobs();
     // En dix-millièmes de pour cent près. Une rareté sans blob actif ne peut pas sortir.
@@ -97,9 +102,12 @@ export class Catalog {
       pool: blobs.filter((b) => b.rarity === rarity),
       weight: Math.round(settings.chances[rarity] * 10_000),
     })).filter((p) => p.pool.length > 0 && p.weight > 0);
-    let n = randomInt(parts.reduce((t, p) => t + p.weight, 0));
+    let n = pick(
+      'rareté',
+      parts.reduce((t, p) => t + p.weight, 0),
+    );
     for (const p of parts) {
-      if (n < p.weight) return p.pool[randomInt(p.pool.length)];
+      if (n < p.weight) return p.pool[pick('blob', p.pool.length)];
       n -= p.weight;
     }
     throw new Error('Tirage impossible');
