@@ -31,22 +31,27 @@ export class Sessions {
     return { accessToken: await this.tokens.access(playerId, sessionId), expiresIn: ACCESS_SECONDS, refreshToken };
   }
 
-  /** Le jeton change à chaque usage. Un ancien jeton présenté à nouveau coupe toute la session. */
+  /**
+   * Le jeton change à chaque usage. Celui d'avant reste bon tant que le nouveau n'a pas servi :
+   * la réponse a pu se perdre en route. Tout autre jeton coupe la session, volée ou non.
+   */
   async refresh(token: string) {
     const [id, key] = token.split('.');
     const now = this.clock.now();
     const result = await this.db.tx(async (tx) => {
-      const [s] = await tx.$queryRaw<{ playerId: string; secretHash: string; bannedAt: Date | null }[]>`
-        SELECT s."playerId", s."secretHash", p."bannedAt" FROM "Session" s JOIN "Player" p ON p."id" = s."playerId"
+      const [s] = await tx.$queryRaw<{ playerId: string; secretHash: string; previousHash: string | null; bannedAt: Date | null }[]>`
+        SELECT s."playerId", s."secretHash", s."previousHash", p."bannedAt" FROM "Session" s JOIN "Player" p ON p."id" = s."playerId"
         WHERE s."id" = ${id}::uuid AND s."kind" = 'APP' AND s."revokedAt" IS NULL AND s."expiresAt" > ${now}
         FOR UPDATE OF s`;
       if (!s) return null;
-      if (s.bannedAt || !same(s.secretHash, hash(key))) {
+      const given = hash(key);
+      const lost = s.previousHash !== null && same(s.previousHash, given);
+      if (s.bannedAt || !(lost || same(s.secretHash, given))) {
         await tx.session.update({ where: { id }, data: { revokedAt: now } });
         return { stolen: true as const, playerId: s.playerId, banned: !!s.bannedAt };
       }
       const next = secret();
-      await tx.session.update({ where: { id }, data: { secretHash: hash(next), expiresAt: new Date(now.getTime() + LIFE.APP) } });
+      await tx.session.update({ where: { id }, data: { secretHash: hash(next), previousHash: given, expiresAt: new Date(now.getTime() + LIFE.APP) } });
       return { stolen: false as const, playerId: s.playerId, next };
     });
     if (!result) throw new AppError('UNAUTHENTICATED');

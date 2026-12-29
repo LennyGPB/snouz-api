@@ -1,4 +1,5 @@
 import WebSocket from 'ws';
+import { Limiter } from '../src/common/limiter.js';
 import { Auctions } from '../src/auctions/auctions.service.js';
 import { World, type Joueur } from './world.js';
 
@@ -150,6 +151,11 @@ describe('le direct est fermé aux inconnus', () => {
     expect(await ouvre(JSON.stringify({ type: 'hello', token: 'faux' }))).toBe(4401);
     expect(await ouvre('coucou')).toBe(4400);
     expect(await ouvre('{}', { origin: 'https://mechant.test' })).toBe(-1);
+  });
+  it('une seule adresse ne peut pas ouvrir des lignes sans fin', async () => {
+    const fins = await Promise.all(Array.from({ length: 80 }, () => ouvre('coucou')));
+    expect(fins.filter((f) => f === -1).length).toBeGreaterThan(10);
+    w.app.get(Limiter)['fenetres'].clear();
   });
   it('se déconnecter ferme aussi le direct', async () => {
     const p = await w.player();

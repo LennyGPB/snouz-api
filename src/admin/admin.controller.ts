@@ -116,7 +116,11 @@ export class AdminController {
   async start(@Req() req: Request, @Res() res: Response, @Body({ schema: loginBody }) b: z.infer<typeof loginBody>) {
     this.checkPre(req, b.csrf);
     // Même page que l'adresse soit admin ou non.
-    if (await this.admin.findAdmin(b.email)) await this.accounts.sendCode(b.email, 'fr');
+    if (await this.admin.findAdmin(b.email))
+      await this.accounts.sendCode(b.email, 'fr').catch((e: unknown) => {
+        // Trop de codes : on ne le dit pas, ça trahirait que l'adresse est admin.
+        if (!(e instanceof AppError)) throw e;
+      });
     return this.login(res, b.email);
   }
 

@@ -80,6 +80,21 @@ describe('porte de l’admin', () => {
     expect(r.text).toContain('Code reçu');
     expect(await w.db.loginCode.count({ where: { usedAt: null } })).toBe(0);
   });
+
+  it('trop de codes demandés : une adresse admin répond toujours la même page', async () => {
+    const chef = await w.player();
+    await w.db.player.update({ where: { id: chef.id }, data: { role: 'ADMIN' } });
+    const a = request.agent(w.app.getHttpServer());
+    let page = (await a.get('/admin')).text;
+    for (let i = 0; i < 8; i++) {
+      const r = await a
+        .post('/admin/login')
+        .type('form')
+        .send({ csrf: jeton(page), email: chef.email });
+      expect(r.status).toBe(200);
+      page = r.text;
+    }
+  });
 });
 
 describe('enchères', () => {

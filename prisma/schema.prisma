@@ -147,6 +147,8 @@ model Session {
   playerId    String      @db.Uuid
   kind        SessionKind @default(APP)
   secretHash  String
+  /// Le jeton d'avant, encore accepté tant que le nouveau n'a pas servi.
+  previousHash String?
   expiresAt   DateTime
   revokedAt   DateTime?
   createdAt   DateTime    @default(now())

@@ -3,6 +3,7 @@ import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
+import { Limiter } from '../common/limiter.js';
 import { env } from '../config/env.js';
 import { Tokens } from './tokens.js';
 
@@ -10,6 +11,7 @@ type Client = { socket: WebSocket; playerId: string; sessionId: string; alive: b
 const bonjour = z.strictObject({ type: z.literal('hello'), token: z.string().max(2000) });
 const MAX_PAR_JOUEUR = 3;
 const MAX_ATTENTE = 200;
+const PAR_MINUTE = 60;
 
 /**
  * Messages en direct vers les téléphones ouverts. La connexion n'écoute qu'un seul message
@@ -22,12 +24,31 @@ export class Live implements OnModuleDestroy {
   private battement?: NodeJS.Timeout;
   private enAttente = 0;
 
-  constructor(private readonly tokens: Tokens) {}
+  constructor(
+    private readonly tokens: Tokens,
+    private readonly limiter: Limiter,
+  ) {}
+
+  /** L'adresse du joueur, derrière le même nombre de serveurs que pour les routes HTTP. */
+  private address(req: IncomingMessage) {
+    const chain = String(req.headers['x-forwarded-for'] ?? '').split(',');
+    return (env.TRUST_PROXY && chain.at(-env.TRUST_PROXY)?.trim()) || req.socket.remoteAddress;
+  }
+
+  /** Une seule adresse ne peut pas prendre toutes les places d'attente. */
+  private tooMany(req: IncomingMessage) {
+    try {
+      this.limiter.hit(`live:${this.address(req)}`, PAR_MINUTE, 60_000);
+      return false;
+    } catch {
+      return true;
+    }
+  }
 
   attach(server: Server) {
     server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
       const origin = req.headers.origin;
-      const refuse = req.url !== '/live' || this.enAttente >= MAX_ATTENTE || (origin && !env.CORS_ORIGINS.includes(origin));
+      const refuse = req.url !== '/live' || this.enAttente >= MAX_ATTENTE || (origin && !env.CORS_ORIGINS.includes(origin)) || this.tooMany(req);
       if (refuse) {
         socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         return;

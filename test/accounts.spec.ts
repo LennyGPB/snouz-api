@@ -108,9 +108,20 @@ describe('session', () => {
     const p = await w.player();
     const r1 = (await refresh(p.refresh).expect(200)).body;
     expect(r1.refreshToken).not.toBe(p.refresh);
+    const r2 = (await refresh(r1.refreshToken).expect(200)).body;
     await refresh(p.refresh).expect(401);
-    await refresh(r1.refreshToken).expect(401);
-    await w.http.get('/home').set('authorization', `Bearer ${r1.accessToken}`).expect(401);
+    await refresh(r2.refreshToken).expect(401);
+    await w.http.get('/home').set('authorization', `Bearer ${r2.accessToken}`).expect(401);
+  });
+
+  it('réponse perdue : l’ancien jeton marche encore, tant que le nouveau n’a pas servi', async () => {
+    const p = await w.player();
+    const lost = (await refresh(p.refresh).expect(200)).body;
+    const again = (await refresh(p.refresh).expect(200)).body;
+    await refresh(again.refreshToken).expect(200);
+    // Le jeton perdu, s'il réapparaît, est entre de mauvaises mains.
+    await refresh(lost.refreshToken).expect(401);
+    await refresh(again.refreshToken).expect(401);
   });
 
   it('se déconnecter coupe le jeton d’accès tout de suite', async () => {
