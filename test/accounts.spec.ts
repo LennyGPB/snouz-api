@@ -4,7 +4,10 @@ import { World } from './world.js';
 
 const MIN = 60_000;
 let w: World;
-beforeAll(async () => void (w = await World.create()));
+beforeAll(async () => {
+  w = await World.create();
+  await w.set('features', { emailCode: true });
+});
 afterAll(async () => {
   await w.checkLedger();
   await w.close();
@@ -161,9 +164,9 @@ describe('session', () => {
       expect((await p.post('/purchases', { store, receipt: 'x'.repeat(50) }).expect(403)).body.code).toBe('FEATURE_OFF');
     }
     // Même allumés dans l'admin, sans clé ils restent coupés.
-    await w.set('features', { purchases: true });
+    await w.set('features', { purchases: true, emailCode: true });
     await p.post('/purchases', { store: 'APPLE', receipt: 'x'.repeat(50) }).expect(403);
-    await w.set('features', {});
+    await w.set('features', { emailCode: true });
     expect(await w.db.copy.count({ where: { origin: 'PAID' } })).toBe(0);
   });
 });

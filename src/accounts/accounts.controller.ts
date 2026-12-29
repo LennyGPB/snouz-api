@@ -4,6 +4,7 @@ import { CurrentPlayer, Limit, Public, type Me } from '../common/gate.guard.js';
 import { lang } from '../common/schemas.js';
 import { Accounts } from './accounts.service.js';
 import { OAuth } from './oauth.js';
+import { PASSWORD_MAX, PASSWORD_MIN } from './passwords.js';
 import { Sessions } from './sessions.service.js';
 
 const email = z
@@ -12,6 +13,8 @@ const email = z
   .transform((e) => e.toLowerCase());
 const start = z.strictObject({ email, lang });
 const verify = z.strictObject({ email, code: z.string().regex(/^\d{6}$/) });
+const login = z.strictObject({ email, password: z.string().min(1).max(PASSWORD_MAX) });
+const join = z.strictObject({ email, password: z.string().min(PASSWORD_MIN).max(PASSWORD_MAX), birthDate: z.iso.date(), lang });
 const oauth = z.strictObject({ provider: z.enum(['google', 'apple']), idToken: z.string().max(5000), nonce: z.string().min(16).max(200) });
 const signup = z.strictObject({ signupToken: z.string().max(3000), birthDate: z.iso.date(), lang });
 const refresh = z.strictObject({ refreshToken: z.string().regex(/^[0-9a-f-]{36}\.[\w-]{43}$/) });
@@ -41,6 +44,21 @@ export class AccountsController {
   async verify(@Body({ schema: verify }) b: z.infer<typeof verify>) {
     await this.accounts.checkCode(b.email, b.code);
     return this.accounts.enter({ email: b.email });
+  }
+
+  @Public()
+  @Limit('passe', 10, 15 * MIN)
+  @HttpCode(200)
+  @Post('auth/password/login')
+  login(@Body({ schema: login }) b: z.infer<typeof login>) {
+    return this.accounts.login(b.email, b.password);
+  }
+
+  @Public()
+  @Limit('inscription', 10, 60 * MIN)
+  @Post('auth/password/signup')
+  join(@Body({ schema: join }) b: z.infer<typeof join>) {
+    return this.accounts.signupWithPassword(b.email, b.password, b.birthDate, b.lang);
   }
 
   @Public()

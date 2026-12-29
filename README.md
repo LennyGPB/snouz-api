@@ -19,7 +19,9 @@ npm run seed             # 30 blobs, réglages, 4 joueurs d'exemple (développem
 npm run start:dev        # http://localhost:3000
 ```
 
-Le code de connexion s'affiche dans la console de l'API. Joueurs d'exemple : `lenny@exemple.test`, `nina@exemple.test`, `sami@exemple.test`, `ines@exemple.test`.
+Joueurs d'exemple : `lenny@exemple.test`, `nina@exemple.test`, `sami@exemple.test`, `ines@exemple.test`. Mot de passe : `snouz1234`. Ils n'existent qu'en développement.
+
+L'adresse e-mail n'est pas vérifiée pour le moment. Le réglage « Code par e-mail à la place du mot de passe », dans la page admin, remplace le mot de passe par un code à 6 chiffres. En local, ce code s'affiche dans la console. En ligne, il faut `RESEND_API_KEY`.
 
 Page admin : `npm run admin -- lenny@exemple.test`, puis http://localhost:3000/admin.
 

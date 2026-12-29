@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { createHmac, randomInt } from 'node:crypto';
-import { env } from '../config/env.js';
+import { env, isProd } from '../config/env.js';
 import { Db } from '../db/db.service.js';
 import type { Blob, Rarity } from '../generated/prisma/client.js';
 import { DEFAULTS, settingsSchema, type SettingKey, type Settings } from './settings.js';
@@ -75,9 +75,19 @@ export class Catalog {
         google: f.google && env.GOOGLE_CLIENT_IDS.length > 0,
         apple: f.apple && !!env.APPLE_BUNDLE_ID,
         push: f.push && !!env.EXPO_ACCESS_TOKEN,
+        emailCode: this.codeReady(f.emailCode),
       },
       productId: this.purchasesReady(f.purchases) ? env.PURCHASE_PRODUCT_ID : null,
     };
+  }
+
+  /** En ligne, pas de code sans de quoi envoyer l'e-mail. */
+  private codeReady(on: boolean) {
+    return on && (!isProd || !!env.RESEND_API_KEY);
+  }
+
+  async emailCodeOn() {
+    return this.codeReady((await this.settings()).features.emailCode);
   }
 
   private purchasesReady(on: boolean) {

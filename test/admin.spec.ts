@@ -1,5 +1,6 @@
 import request from 'supertest';
-import { World, type Joueur } from './world.js';
+import { Mail } from '../src/accounts/mail.js';
+import { PASSWORD, World, type Joueur } from './world.js';
 
 let w: World;
 let patron: Joueur;
@@ -17,20 +18,12 @@ beforeAll(async () => {
   patron = await w.player('Patron');
   await w.db.player.update({ where: { id: patron.id }, data: { role: 'ADMIN' } });
   agent = request.agent(w.app.getHttpServer());
+  const essai = (password: string, token: string) => agent.post('/admin/login').type('form').send({ csrf: token, email: patron.email, password });
+  expect((await essai(PASSWORD, 'x')).status).toBe(403);
   const page = (await agent.get('/admin').expect(200)).text;
-  await agent
-    .post('/admin/login')
-    .type('form')
-    .send({ csrf: jeton(page), email: patron.email })
-    .expect(200);
-  const { Mail } = await import('../src/accounts/mail.js');
-  const suite = await agent.post('/admin/login').type('form').send({ csrf: 'x', email: patron.email });
-  expect(suite.status).toBe(403);
-  const page2 = await agent.get('/admin');
-  const r = await agent
-    .post('/admin/login/code')
-    .type('form')
-    .send({ csrf: jeton(page2.text), email: patron.email, code: Mail.codes.get(patron.email)! });
+  const rate = await essai('pas le bon', jeton(page)).expect(200);
+  expect(rate.text).toContain('mot de passe faux');
+  const r = await essai(PASSWORD, jeton(rate.text));
   expect(r.status).toBe(303);
   expect(r.headers['set-cookie'][0]).toMatch(/HttpOnly.*SameSite=Strict/i);
   csrf = jeton((await agent.get('/admin/encheres').expect(200)).text);
@@ -68,32 +61,43 @@ describe('porte de l’admin', () => {
     expect(await w.db.auction.count()).toBe(0);
   });
 
-  it('demander un code avec une adresse non admin affiche la même page', async () => {
+  it('un joueur normal, avec son bon mot de passe, voit le même refus', async () => {
     const p = await w.player();
     const a = request.agent(w.app.getHttpServer());
     const page = (await a.get('/admin')).text;
     const r = await a
       .post('/admin/login')
       .type('form')
-      .send({ csrf: jeton(page), email: p.email });
+      .send({ csrf: jeton(page), email: p.email, password: PASSWORD });
     expect(r.status).toBe(200);
-    expect(r.text).toContain('Code reçu');
-    expect(await w.db.loginCode.count({ where: { usedAt: null } })).toBe(0);
+    expect(r.text).toContain('mot de passe faux');
   });
 
-  it('trop de codes demandés : une adresse admin répond toujours la même page', async () => {
+  it('avec les codes par e-mail : entrée par code, même page pour tous, même après trop de demandes', async () => {
     const chef = await w.player();
+    const simple = await w.player();
     await w.db.player.update({ where: { id: chef.id }, data: { role: 'ADMIN' } });
+    await w.set('features', { emailCode: true });
     const a = request.agent(w.app.getHttpServer());
     let page = (await a.get('/admin')).text;
-    for (let i = 0; i < 8; i++) {
+    const demande = async (email: string) => {
       const r = await a
         .post('/admin/login')
         .type('form')
-        .send({ csrf: jeton(page), email: chef.email });
+        .send({ csrf: jeton(page), email });
       expect(r.status).toBe(200);
+      expect(r.text).toContain('Code reçu');
       page = r.text;
-    }
+    };
+    await demande(simple.email);
+    expect(await w.db.loginCode.count({ where: { usedAt: null } })).toBe(0);
+    for (let i = 0; i < 7; i++) await demande(chef.email);
+    const r = await a
+      .post('/admin/login/code')
+      .type('form')
+      .send({ csrf: jeton(page), email: chef.email, code: Mail.codes.get(chef.email)! });
+    expect(r.status).toBe(303);
+    await w.set('features', {});
   });
 });
 
@@ -147,8 +151,7 @@ describe('signalements et réglages', () => {
     await post(`/admin/joueurs/${b.id}/bannir`).expect('location', '/admin/signalements');
     await b.get('/home').expect(401);
     await w.http.post('/auth/refresh').send({ refreshToken: b.refresh }).expect(401);
-    const code = await w.codeFor(b.email);
-    expect((await w.http.post('/auth/email/verify').send({ email: b.email, code }).expect(403)).body.code).toBe('BANNED');
+    expect((await w.http.post('/auth/password/login').send({ email: b.email, password: PASSWORD }).expect(403)).body.code).toBe('BANNED');
     expect(await b.drops()).toBe(1100);
     expect(await w.db.listing.count({ where: { sellerId: b.id, status: 'ACTIVE' } })).toBe(0);
     expect((await w.db.auction.findUniqueOrThrow({ where: { id: e.id } })).leaderId).toBeNull();

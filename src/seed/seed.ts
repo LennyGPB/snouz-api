@@ -1,3 +1,4 @@
+import { hashPassword } from '../accounts/passwords.js';
 import { DEFAULTS } from '../catalog/settings.js';
 import { asDate, Clock, gameDay } from '../common/clock.js';
 import { env } from '../config/env.js';
@@ -20,18 +21,27 @@ const JOUEURS = [
   { email: 'ines@exemple.test', name: 'Inès', friendCode: 'INES-DEV2', drops: 5200, avatar: 'pimou', blobs: 'snouz pimou soko vuh glagla plouk bulo moka cactou boinko popko babou flotti ideo dede disko zero' },
 ];
 
+/** Mot de passe des joueurs d'exemple. Ils n'existent qu'en développement. */
+const PASSWORD = 'snouz1234';
+
 /** Quatre joueurs d'exemple, amis entre eux, avec un Marché vivant. Développement seulement. */
 async function seedPlayers(db: Db) {
-  if (await db.player.count({ where: { email: JOUEURS[0].email } })) return;
+  if (await db.player.count({ where: { email: JOUEURS[0].email } })) {
+    // Base d'avant les mots de passe.
+    for (const j of JOUEURS) await db.player.updateMany({ where: { email: j.email, passwordHash: null }, data: { passwordHash: await hashPassword(PASSWORD) } });
+    return;
+  }
   const now = new Clock().now();
   const today = asDate(gameDay(now, 0));
   const ids: string[] = [];
   const copies = new Map<string, string>();
   for (const j of JOUEURS) {
+    const passwordHash = await hashPassword(PASSWORD);
     await db.tx(async (tx) => {
       const p = await tx.player.create({
         data: {
           email: j.email,
+          passwordHash,
           name: j.name,
           friendCode: j.friendCode,
           birthDate: asDate('2000-01-01'),

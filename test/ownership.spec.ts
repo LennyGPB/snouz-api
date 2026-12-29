@@ -160,7 +160,7 @@ describe('toutes les routes', () => {
         else expect(r.body).toEqual({ code: 'UNAUTHENTICATED' });
       }
     }
-    expect([...ouvertes].sort()).toEqual(['auth/email/start', 'auth/email/verify', 'auth/oauth', 'auth/refresh', 'auth/signup', 'catalog', 'health']);
+    expect([...ouvertes].sort()).toEqual(['auth/email/start', 'auth/email/verify', 'auth/oauth', 'auth/password/login', 'auth/password/signup', 'auth/refresh', 'auth/signup', 'catalog', 'health']);
   });
 
   it('en-têtes, CORS, taille et erreurs muettes', async () => {

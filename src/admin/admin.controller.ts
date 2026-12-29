@@ -2,6 +2,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, Res } from '
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { Accounts } from '../accounts/accounts.service.js';
+import { PASSWORD_MAX } from '../accounts/passwords.js';
 import { Sessions } from '../accounts/sessions.service.js';
 import { hash, same, secret } from '../accounts/tokens.js';
 import { Catalog } from '../catalog/catalog.service.js';
@@ -30,14 +31,15 @@ const auctionBody = z.strictObject({
   stepPercent: nombre.int().min(1).max(100),
 });
 const csrfBody = z.strictObject({ csrf: z.string().max(100) });
-const loginBody = z.strictObject({
+const emailBody = z.strictObject({
   csrf: z.string().max(100),
   email: z
     .email()
     .max(200)
     .transform((e) => e.toLowerCase()),
 });
-const codeBody = loginBody.extend({ code: z.string().regex(/^\d{6}$/) });
+const loginBody = emailBody.extend({ password: z.string().max(PASSWORD_MAX).optional() });
+const codeBody = emailBody.extend({ code: z.string().regex(/^\d{6}$/) });
 const settingsBody = z.record(z.string().max(30), z.string().max(100));
 const settingKey = z.enum(Object.keys(settingsSchema.shape) as [SettingKey, ...SettingKey[]]);
 
@@ -99,11 +101,11 @@ export class AdminController {
     return this.login(res);
   }
 
-  private login(res: Response, email?: string, error?: string) {
+  private async login(res: Response, email?: string, error?: string) {
     const pre = secret();
     res.cookie(PRE, pre, { ...options, maxAge: 15 * MIN });
     res.setHeader('cache-control', 'no-store');
-    return res.type('html').send(views.loginView(csrfOf(pre), email, error));
+    return res.type('html').send(views.loginView(csrfOf(pre), await this.catalog.emailCodeOn(), email, error));
   }
 
   private checkPre(req: Request, csrf: string) {
@@ -111,10 +113,11 @@ export class AdminController {
   }
 
   @Post('login')
-  @Limit('admin-code', 5, 15 * MIN)
+  @Limit('admin-entree', 10, 15 * MIN)
   @HttpCode(200)
   async start(@Req() req: Request, @Res() res: Response, @Body({ schema: loginBody }) b: z.infer<typeof loginBody>) {
     this.checkPre(req, b.csrf);
+    if (!(await this.catalog.emailCodeOn())) return this.enter(res, b.email, 'E-mail ou mot de passe faux.', () => this.accounts.checkLogin(b.email, b.password ?? ''));
     // Même page que l'adresse soit admin ou non.
     if (await this.admin.findAdmin(b.email))
       await this.accounts.sendCode(b.email, 'fr').catch((e: unknown) => {
@@ -129,9 +132,14 @@ export class AdminController {
   @HttpCode(200)
   async finish(@Req() req: Request, @Res() res: Response, @Body({ schema: codeBody }) b: z.infer<typeof codeBody>) {
     this.checkPre(req, b.csrf);
+    return this.enter(res, b.email, 'Code faux ou trop vieux.', () => this.accounts.checkCode(b.email, b.code));
+  }
+
+  /** Ouvre la session admin. Un joueur normal a la même réponse qu'une erreur. */
+  private async enter(res: Response, email: string, refusal: string, prove: () => Promise<void>) {
     try {
-      await this.accounts.checkCode(b.email, b.code);
-      const admin = await this.admin.findAdmin(b.email);
+      await prove();
+      const admin = await this.admin.findAdmin(email);
       if (!admin) throw new AppError('BAD_CODE');
       const { refreshToken } = await this.sessions.open(admin.id, 'ADMIN');
       res.cookie(COOKIE, refreshToken, { ...options, maxAge: 12 * 60 * MIN });
@@ -139,7 +147,7 @@ export class AdminController {
       return res.redirect(303, '/admin/encheres');
     } catch (e) {
       if (!(e instanceof AppError)) throw e;
-      return this.login(res, b.email, 'Code faux ou trop vieux.');
+      return this.login(res, email, refusal);
     }
   }
 

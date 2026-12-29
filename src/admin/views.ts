@@ -38,20 +38,21 @@ export function layout(title: string, body: Safe, on?: string, ctx?: Ctx) {
 const cache = (ctx: Ctx) => html`<input type="hidden" name="csrf" value="${ctx.csrf}" />`;
 const post = (ctx: Ctx, action: string, label: string, kind = '') => html`<form class="ligne" method="post" action="${action}">${cache(ctx)}<button class="${kind}">${label}</button></form>`;
 
-export const loginView = (csrf: string, email?: string, error?: string) =>
+export const loginView = (csrf: string, byCode: boolean, email?: string, error?: string) =>
   layout(
     'Admin',
     html`${error && html`<section class="avis">${error}</section>`}
       <section>
         ${
-          email
+          byCode && email
             ? html`<form method="post" action="/admin/login/code">
                 <input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="email" value="${email}" /><label
                   >Code reçu par e-mail<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required autofocus /></label
                 ><button class="main">Entrer</button>
               </form>`
             : html`<form method="post" action="/admin/login">
-                <input type="hidden" name="csrf" value="${csrf}" /><label>E-mail<input type="email" name="email" required autofocus /></label><button class="main">Recevoir un code</button>
+                <input type="hidden" name="csrf" value="${csrf}" /><label>E-mail<input type="email" name="email" required autofocus /></label
+                >${!byCode && html`<label>Mot de passe<input type="password" name="password" autocomplete="current-password" required /></label>`}<button class="main">${byCode ? 'Recevoir un code' : 'Entrer'}</button>
               </form>`
         }
       </section>`,
@@ -182,6 +183,7 @@ export const LABELS: Record<string, string> = {
   google: 'Connexion Google',
   apple: 'Connexion Apple',
   push: 'Notifications téléphone',
+  emailCode: 'Code par e-mail à la place du mot de passe',
 };
 export const settingsView = (ctx: Ctx, s: Settings) =>
   layout(

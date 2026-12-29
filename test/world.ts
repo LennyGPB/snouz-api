@@ -14,6 +14,7 @@ import type { Origin } from '../src/generated/prisma/client.js';
 import { seedBase } from '../src/seed/seed.js';
 
 let nth = 0;
+export const PASSWORD = 'motdepasse1';
 
 /** L'API en vrai, sur une vraie base, avec une horloge qu'on avance à la main. */
 export class World {
@@ -62,12 +63,27 @@ export class World {
     return Mail.codes.get(email)!;
   }
 
+  private async signup(email: string) {
+    const rest = { birthDate: '2000-05-05', lang: 'fr' };
+    if (!(await this.app.get(Catalog).emailCodeOn()))
+      return this.http
+        .post('/auth/password/signup')
+        .send({ email, password: PASSWORD, ...rest })
+        .expect(201);
+    const enter = await this.http
+      .post('/auth/email/verify')
+      .send({ email, code: await this.codeFor(email) })
+      .expect(200);
+    return this.http
+      .post('/auth/signup')
+      .send({ signupToken: enter.body.signupToken, ...rest })
+      .expect(201);
+  }
+
   /** Inscription complète par les vraies routes. */
   async player(name = 'Zoé', { drops = 0, playDays = 0 } = {}) {
     const email = `j${++nth}@exemple.test`;
-    const code = await this.codeFor(email);
-    const enter = await this.http.post('/auth/email/verify').send({ email, code }).expect(200);
-    const s = await this.http.post('/auth/signup').send({ signupToken: enter.body.signupToken, birthDate: '2000-05-05', lang: 'fr' }).expect(201);
+    const s = await this.signup(email);
     const p = new Joueur(this, email, s.body.accessToken, s.body.refreshToken);
     await p.patch('/me/name', { name }).expect(200);
     const home = await p.get('/home').expect(200);

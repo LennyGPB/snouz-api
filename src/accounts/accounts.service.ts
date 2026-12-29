@@ -10,6 +10,7 @@ import { dropTradesOn, hatch, lockMe, moveDrops } from '../db/ledger.js';
 import type { Player } from '../generated/prisma/client.js';
 import { Mail } from './mail.js';
 import { cleanName, friendCode } from './names.js';
+import { checkPassword, hashPassword } from './passwords.js';
 import { Sessions } from './sessions.service.js';
 import { hash, same, Tokens, type Identity } from './tokens.js';
 
@@ -32,6 +33,7 @@ export class Accounts {
 
   /** Toujours la même réponse, que l'adresse ait un compte ou non. */
   async sendCode(email: string, lang: Lang) {
+    if (!(await this.catalog.emailCodeOn())) throw new AppError('FEATURE_OFF');
     const emailHash = hash(email);
     this.limiter.hit(`code:${emailHash}`, 5, HOUR);
     const now = this.clock.now();
@@ -46,6 +48,7 @@ export class Accounts {
   }
 
   async checkCode(email: string, code: string) {
+    if (!(await this.catalog.emailCodeOn())) throw new AppError('FEATURE_OFF');
     const emailHash = hash(email);
     this.limiter.hit(`essai:${emailHash}`, 15, HOUR);
     const now = this.clock.now();
@@ -58,6 +61,26 @@ export class Accounts {
     if (!row || !same(row.codeHash, hash(`${emailHash}:${code}`))) throw new AppError('BAD_CODE');
     const used = await this.db.loginCode.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: now } });
     if (!used.count) throw new AppError('BAD_CODE');
+  }
+
+  /** Même refus pour une adresse inconnue et pour un mauvais mot de passe. */
+  async checkLogin(email: string, password: string) {
+    if (await this.catalog.emailCodeOn()) throw new AppError('FEATURE_OFF');
+    this.limiter.hit(`passe:${hash(email)}`, 20, HOUR);
+    const player = await this.db.player.findUnique({ where: { email }, select: { passwordHash: true } });
+    if (!(await checkPassword(password, player?.passwordHash))) throw new AppError('BAD_LOGIN');
+  }
+
+  async login(email: string, password: string) {
+    await this.checkLogin(email, password);
+    return this.enter({ email });
+  }
+
+  /** L'adresse n'est pas vérifiée pour le moment. */
+  async signupWithPassword(email: string, password: string, birthDate: string, lang: Lang) {
+    if (await this.catalog.emailCodeOn()) throw new AppError('FEATURE_OFF');
+    await this.checkAge(birthDate);
+    return this.create({ email, passwordHash: await hashPassword(password) }, birthDate, lang);
   }
 
   /** Compte connu : on ouvre une session. Sinon, on demande la date de naissance. */
@@ -76,13 +99,21 @@ export class Accounts {
   async signup(signupToken: string, birthDate: string, lang: Lang) {
     const identity = await this.tokens.readSignup(signupToken);
     if (!identity) throw new AppError('UNAUTHENTICATED');
+    await this.checkAge(birthDate);
+    return this.create(identity, birthDate, lang);
+  }
+
+  /** Trop jeune : on sort avant toute écriture. Ni compte, ni date. */
+  private async checkAge(birthDate: string) {
+    const age = ageOn(birthDate, gameDay(this.clock.now(), 0));
+    if (age > 120 || age < 0) throw new AppError('BAD_REQUEST');
+    if (age < (await this.catalog.settings()).limits.minAge) throw new AppError('UNDER_AGE');
+  }
+
+  private async create(identity: Identity & { passwordHash?: string }, birthDate: string, lang: Lang) {
     const { gains, limits } = await this.catalog.settings();
     const now = this.clock.now();
     const day = gameDay(now, limits.resetHour);
-    const age = ageOn(birthDate, gameDay(now, 0));
-    if (age > 120 || age < 0) throw new AppError('BAD_REQUEST');
-    // Trop jeune : on sort avant toute écriture. Ni compte, ni date.
-    if (age < limits.minAge) throw new AppError('UNDER_AGE');
     try {
       return await this.db.tx(async (tx) => {
         const player = await tx.player.create({

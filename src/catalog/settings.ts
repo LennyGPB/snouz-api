@@ -34,6 +34,7 @@ export const settingsSchema = z.strictObject({
     google: z.boolean(),
     apple: z.boolean(),
     push: z.boolean(),
+    emailCode: z.boolean(),
   }),
 });
 
@@ -45,5 +46,5 @@ export const DEFAULTS: Settings = {
   gains: { signup: 200, daily: 20, COMMON: 30, RARE: 100, EPIC: 450, LEGENDARY: 2500 },
   limits: { resetHour: 0, minAge: 13, marketDays: 3, priceMin: 10, priceMax: 50_000, tradesPerDay: 10, tradeDays: 7, friendsMax: 100, reportsPerDay: 10 },
   auction: { hour: 20, minutes: 10, startPrice: 500, stepPercent: 5, extendSeconds: 15 },
-  features: { market: true, trades: true, auctions: true, purchases: false, google: false, apple: false, push: false },
+  features: { market: true, trades: true, auctions: true, purchases: false, google: false, apple: false, push: false, emailCode: false },
 };

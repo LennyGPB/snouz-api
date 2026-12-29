@@ -33,8 +33,7 @@ const schema = z
     EXPO_ACCESS_TOKEN: texte,
     SENTRY_DSN: texte,
   })
-  .refine((e) => e.JWT_SECRET !== e.HASH_SECRET, 'JWT_SECRET et HASH_SECRET doivent être différents')
-  .refine((e) => e.NODE_ENV !== 'production' || e.RESEND_API_KEY, 'RESEND_API_KEY est obligatoire en production');
+  .refine((e) => e.JWT_SECRET !== e.HASH_SECRET, 'JWT_SECRET et HASH_SECRET doivent être différents');
 
 const lu = schema.safeParse(process.env);
 if (!lu.success) {
