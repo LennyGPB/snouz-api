@@ -117,4 +117,10 @@ export class Trades {
     const done = await this.db.trade.updateMany({ where: { id: tradeId, toId: playerId, status: 'PENDING' }, data: { status: 'REFUSED', resolvedAt: this.clock.now() } });
     if (!done.count) throw new AppError('TRADE_GONE');
   }
+
+  /** Celui qui a proposé change d'avis. */
+  async cancel(playerId: string, tradeId: string) {
+    const done = await this.db.trade.updateMany({ where: { id: tradeId, fromId: playerId, status: 'PENDING' }, data: { status: 'CANCELLED', resolvedAt: this.clock.now() } });
+    if (!done.count) throw new AppError('TRADE_GONE');
+  }
 }

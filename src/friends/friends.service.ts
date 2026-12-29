@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Bubbles } from '../bubbles/bubbles.service.js';
 import { Collection } from '../bubbles/collection.service.js';
 import { Catalog } from '../catalog/catalog.service.js';
+import { Clock } from '../common/clock.js';
 import { AppError } from '../common/errors.js';
 import { Db, isDuplicate, type Tx } from '../db/db.service.js';
 import { checkMe, lockMe, lockPlayers } from '../db/ledger.js';
@@ -18,6 +19,7 @@ export class Friends {
     private readonly bubbles: Bubbles,
     private readonly collection: Collection,
     private readonly notices: Notices,
+    private readonly clock: Clock,
   ) {}
 
   /** Tous les amis d'un coup : leur nombre est limité par `friendsMax`. */
@@ -84,16 +86,21 @@ export class Friends {
       return { earned, avis };
     });
     this.notices.announce(avis);
-    const [friend, total, jar, theirs, mine] = await Promise.all([
+    const [friend, total, jar, theirs, mine, proposed] = await Promise.all([
       this.db.player.findUnique({ where: { id: friendId }, select: { id: true, name: true, avatarBlobId: true } }),
       this.db.copy.count({ where: { ownerId: friendId } }),
       this.collection.jar(friendId),
       this.collection.counts(friendId),
       this.collection.counts(playerId),
+      this.db.trade.findMany({
+        where: { fromId: playerId, toId: friendId, status: 'PENDING', expiresAt: { gt: this.clock.now() } },
+        take: 50,
+        select: { id: true, wantedId: true, offered: { select: { blobId: true } } },
+      }),
     ]);
     if (!friend) throw new AppError('NOT_FRIENDS');
     const have = new Set(mine.map((m) => m.blobId));
-    return { friend, total, jar, missing: theirs.map((b) => b.blobId).filter((b) => !have.has(b)), earned };
+    return { friend, total, jar, missing: theirs.map((b) => b.blobId).filter((b) => !have.has(b)), earned, proposed: proposed.map((p) => ({ id: p.id, wantedId: p.wantedId, blobId: p.offered.blobId })) };
   }
 
   async remove(playerId: string, friendId: string) {

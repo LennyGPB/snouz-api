@@ -76,4 +76,10 @@ export class MarketController {
   refuse(@CurrentPlayer() me: Me, @Param('id', { schema: uuid }) id: string) {
     return this.trades.refuse(me.id, id);
   }
+
+  @HttpCode(204)
+  @Delete('trades/:id')
+  cancel(@CurrentPlayer() me: Me, @Param('id', { schema: uuid }) id: string) {
+    return this.trades.cancel(me.id, id);
+  }
 }

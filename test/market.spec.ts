@@ -151,6 +151,11 @@ describe('échanges', () => {
     const t1 = (await un.propose()).body;
     await un.b.post(`/trades/${t1.id}/refuse`).expect(204);
     await un.b.post(`/trades/${t1.id}/accept`).expect(409);
+    const annule = (await un.propose().expect(201)).body;
+    expect((await un.a.post(`/friends/${un.b.id}/visit`).expect(200)).body.proposed).toEqual([{ id: annule.id, wantedId: un.cb.id, blobId: un.ca.blobId }]);
+    await un.a.del(`/trades/${annule.id}`).expect(204);
+    await un.b.post(`/trades/${annule.id}/accept`).expect(409);
+    expect((await un.a.post(`/friends/${un.b.id}/visit`).expect(200)).body.proposed).toEqual([]);
     const deux = await duo();
     const t2 = (await deux.propose()).body;
     await deux.a.del(`/friends/${deux.b.id}`).expect(204);

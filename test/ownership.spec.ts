@@ -72,13 +72,14 @@ describe('Eve ne peut pas', () => {
     await alice.post('/trades', { friendId: bob.id, offeredCopyId: ca.id, wantedCopyId: ce.id }).expect(409);
   });
 
-  it('POST /trades/:id/accept et /refuse : répondre à la place de Bob', async () => {
+  it('POST /trades/:id/accept et /refuse, DELETE /trades/:id : répondre ou annuler à la place des autres', async () => {
     const [ca, cb] = [await w.give(alice, 'soko'), await w.give(bob, 'vuh')];
     const t = (await alice.post('/trades', { friendId: bob.id, offeredCopyId: ca.id, wantedCopyId: cb.id }).expect(201)).body;
     for (const p of [eve, alice]) {
       await p.post(`/trades/${t.id}/accept`).expect(409);
       await p.post(`/trades/${t.id}/refuse`).expect(409);
     }
+    for (const p of [eve, bob]) await p.del(`/trades/${t.id}`).expect(409);
     expect((await eve.get('/trades')).body.items).toHaveLength(0);
     expect((await w.db.trade.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('PENDING');
   });
