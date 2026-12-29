@@ -71,7 +71,9 @@ export class AdminController {
     res.setHeader('cache-control', 'no-store');
     const session = await this.sessions.readAdmin(cookie(req, COOKIE));
     if (!session) return res.redirect(303, '/admin');
-    return res.type('html').send(await render({ csrf: csrfOf(session.sessionId), notice: req.query.erreur ? 'Refusé : vérifie les valeurs, ou l’enchère a déjà changé.' : undefined }));
+    return res
+      .type('html')
+      .send(await render({ csrf: csrfOf(session.sessionId), notice: req.query.erreur ? 'Refusé : vérifie les valeurs. L’enchère a peut-être déjà changé, ou une autre tombe à la même heure.' : undefined }));
   }
 
   private async act(res: Response, back: string, work: () => Promise<void>) {

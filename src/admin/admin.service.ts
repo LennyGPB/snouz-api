@@ -56,15 +56,25 @@ export class Admin {
     await this.db.tx(async (tx) => {
       const done = await tx.auction.updateMany({ where: { id, status: 'PLANNED', leaderId: null, OR: [{ enabled: false }, { startsAt: { gt: new Date() } }] }, data: this.dates(input) });
       if (!done.count) throw new AppError('AUCTION_GONE');
+      await this.alone(tx, id);
       await this.log(tx, adminId, 'enchère modifiée', id, { ...input });
     });
     await this.auctions.publish(id);
+  }
+
+  /** Une seule enchère à la fois : les joueurs n'en voient qu'une. */
+  private async alone(tx: Tx, id: string) {
+    const a = await tx.auction.findUniqueOrThrow({ where: { id } });
+    if (!a.enabled) return;
+    const other = await tx.auction.count({ where: { id: { not: id }, enabled: true, status: 'PLANNED', startsAt: { lt: a.endsAt }, endsAt: { gt: a.startsAt } } });
+    if (other) throw new AppError('BAD_REQUEST');
   }
 
   async enableAuction(adminId: string, id: string) {
     await this.db.tx(async (tx) => {
       const done = await tx.auction.updateMany({ where: { id, status: 'PLANNED', enabled: false, endsAt: { gt: new Date() } }, data: { enabled: true } });
       if (!done.count) throw new AppError('AUCTION_GONE');
+      await this.alone(tx, id);
       await this.log(tx, adminId, 'enchère activée', id);
     });
     await this.auctions.publish(id);

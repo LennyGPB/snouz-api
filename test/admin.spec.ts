@@ -108,6 +108,15 @@ describe('enchères', () => {
     const dates = (await w.db.auction.findMany({ where: { startPrice: 500 }, orderBy: { startsAt: 'asc' } })).map((a) => a.startsAt.toISOString());
     expect(dates).toEqual(['2027-07-10T18:00:00.000Z', '2028-01-10T19:00:00.000Z']);
   });
+
+  it('deux enchères ne peuvent pas être allumées à la même heure', async () => {
+    await post('/admin/encheres', form({ startsAt: '2027-03-10T20:00', startPrice: 333 })).expect(303);
+    await post('/admin/encheres', form({ startsAt: '2027-03-10T20:05', startPrice: 333, blobId: 'zero' })).expect(303);
+    const [a, b] = await w.db.auction.findMany({ where: { startPrice: 333 } });
+    await post(`/admin/encheres/${a.id}/activer`).expect('location', '/admin/encheres');
+    await post(`/admin/encheres/${b.id}/activer`).expect('location', '/admin/encheres?erreur=1');
+    expect(await w.db.auction.count({ where: { enabled: true, startPrice: 333 } })).toBe(1);
+  });
 });
 
 describe('signalements et réglages', () => {

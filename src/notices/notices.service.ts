@@ -45,12 +45,13 @@ export class Notices {
     });
     const { items, next } = page(rows, PAGE);
     const ids = [...new Set(items.map((n) => (n.data as NoticeData).playerId).filter((x) => x !== undefined))];
-    const names = new Map((await this.db.player.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((p) => [p.id, p.name]));
+    const people = new Map((await this.db.player.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, avatarBlobId: true } })).map((p) => [p.id, p]));
     return {
       next,
       items: items.map((n) => {
         const data = n.data as NoticeData;
-        return { ...n, data: { ...data, name: data.playerId ? (names.get(data.playerId) ?? null) : undefined } };
+        const who = data.playerId ? people.get(data.playerId) : undefined;
+        return { ...n, data: { ...data, name: data.playerId ? (who?.name ?? null) : undefined, avatarBlobId: who?.avatarBlobId } };
       }),
     };
   }
