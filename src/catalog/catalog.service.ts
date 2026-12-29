@@ -1,0 +1,107 @@
+import { Injectable } from '@nestjs/common';
+import { randomInt } from 'node:crypto';
+import { env } from '../config/env.js';
+import { Db } from '../db/db.service.js';
+import type { Blob, Rarity } from '../generated/prisma/client.js';
+import { DEFAULTS, settingsSchema, type SettingKey, type Settings } from './settings.js';
+
+type Etat = { blobs: Blob[]; settings: Settings };
+export const RARITIES: Rarity[] = ['COMMON', 'RARE', 'EPIC', 'LEGENDARY'];
+
+/** Blobs, chances et réglages, gardés en mémoire. Rechargés seulement quand l'admin les modifie. */
+@Injectable()
+export class Catalog {
+  private etat: Promise<Etat> | null = null;
+
+  constructor(private readonly db: Db) {}
+
+  reload() {
+    this.etat = null;
+  }
+
+  private get(): Promise<Etat> {
+    this.etat ??= this.load().catch((e: unknown) => {
+      this.etat = null;
+      throw e;
+    });
+    return this.etat;
+  }
+
+  private async load(): Promise<Etat> {
+    const [blobs, rows] = await Promise.all([this.db.blob.findMany({ orderBy: { position: 'asc' } }), this.db.setting.findMany()]);
+    const saved = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    const settings = { ...DEFAULTS };
+    for (const key of Object.keys(DEFAULTS) as SettingKey[]) {
+      const lu = settingsSchema.shape[key].safeParse({ ...DEFAULTS[key], ...(saved[key] as object) });
+      if (lu.success) Object.assign(settings, { [key]: lu.data });
+    }
+    return { blobs, settings };
+  }
+
+  async settings() {
+    return (await this.get()).settings;
+  }
+
+  async blob(id: string) {
+    return (await this.get()).blobs.find((b) => b.id === id);
+  }
+
+  async activeBlobs() {
+    return (await this.get()).blobs.filter((b) => b.active);
+  }
+
+  /** Ce que l'app a le droit de savoir. Une fonction sans sa clé reste coupée, même si l'admin l'allume. */
+  async publicView() {
+    const { settings: s } = await this.get();
+    const f = s.features;
+    return {
+      blobs: (await this.activeBlobs()).map((b) => ({
+        id: b.id,
+        name: b.name,
+        rarity: b.rarity,
+        color: b.color,
+        swallowed: { fr: b.swallowedFr, en: b.swallowedEn },
+        problem: { fr: b.problemFr, en: b.problemEn },
+        imageUrl: b.imageUrl,
+      })),
+      chances: s.chances,
+      gains: s.gains,
+      limits: { minAge: s.limits.minAge, marketDays: s.limits.marketDays, priceMin: s.limits.priceMin, priceMax: s.limits.priceMax },
+      features: {
+        market: f.market,
+        trades: f.trades,
+        auctions: f.auctions,
+        purchases: this.purchasesReady(f.purchases),
+        google: f.google && env.GOOGLE_CLIENT_IDS.length > 0,
+        apple: f.apple && !!env.APPLE_BUNDLE_ID,
+        push: f.push && !!env.EXPO_ACCESS_TOKEN,
+      },
+      productId: this.purchasesReady(f.purchases) ? env.PURCHASE_PRODUCT_ID : null,
+    };
+  }
+
+  private purchasesReady(on: boolean) {
+    return on && !!env.PURCHASE_PRODUCT_ID && (!!env.APPLE_BUNDLE_ID || !!(env.ANDROID_PACKAGE_NAME && env.GOOGLE_SERVICE_ACCOUNT_JSON));
+  }
+
+  async purchasesOn() {
+    return this.purchasesReady((await this.settings()).features.purchases);
+  }
+
+  /** Tirage au sort : générateur cryptographique, côté serveur uniquement. */
+  async drawBlob(): Promise<Blob> {
+    const { settings } = await this.get();
+    const blobs = await this.activeBlobs();
+    // En dix-millièmes de pour cent près. Une rareté sans blob actif ne peut pas sortir.
+    const parts = RARITIES.map((rarity) => ({
+      pool: blobs.filter((b) => b.rarity === rarity),
+      weight: Math.round(settings.chances[rarity] * 10_000),
+    })).filter((p) => p.pool.length > 0 && p.weight > 0);
+    let n = randomInt(parts.reduce((t, p) => t + p.weight, 0));
+    for (const p of parts) {
+      if (n < p.weight) return p.pool[randomInt(p.pool.length)];
+      n -= p.weight;
+    }
+    throw new Error('Tirage impossible');
+  }
+}

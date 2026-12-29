@@ -1,0 +1,457 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  PLAYER
+  ADMIN
+}
+
+enum Rarity {
+  COMMON
+  RARE
+  EPIC
+  LEGENDARY
+}
+
+enum Origin {
+  FREE
+  PAID
+  AUCTION
+}
+
+enum DrawKind {
+  DAILY
+  EARNED
+  PAID
+}
+
+enum SessionKind {
+  APP
+  ADMIN
+}
+
+enum DropReason {
+  SIGNUP
+  DAILY_BUBBLE
+  RELEASE
+  SALE
+  PURCHASE
+  BID
+  BID_REFUND
+}
+
+enum ListingStatus {
+  ACTIVE
+  SOLD
+  WITHDRAWN
+}
+
+enum TradeStatus {
+  PENDING
+  ACCEPTED
+  REFUSED
+  CANCELLED
+}
+
+enum ReportReason {
+  NAME
+  CHEATING
+  TRADE_SPAM
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  CLOSED
+}
+
+enum AuctionStatus {
+  PLANNED
+  SETTLED
+  CANCELLED
+}
+
+enum NoticeType {
+  TRADE_RECEIVED
+  TRADE_ACCEPTED
+  SALE
+  AUCTION_WON
+  AUCTION_LOST
+  VISIT
+}
+
+enum Store {
+  APPLE
+  GOOGLE
+}
+
+model Player {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String?  @unique
+  googleSub    String?  @unique
+  appleSub     String?  @unique
+  birthDate    DateTime @db.Date
+  name         String?  @db.VarChar(16)
+  friendCode   String   @unique
+  role         Role     @default(PLAYER)
+  lang         String   @default("fr") @db.VarChar(2)
+  drops        Int      @default(0)
+  avatarBlobId String?
+  /// Nombre de jours où le joueur a ouvert une bulle, et le dernier de ces jours.
+  playDays     Int      @default(0)
+  lastPlayDay  DateTime? @db.Date
+  /// Jour où l'avis « Ta bulle est prête » a été avalé.
+  bubbleNoticeDay DateTime? @db.Date
+  notifyBubble  Boolean @default(false)
+  notifyAuction Boolean @default(false)
+  notifyTrades  Boolean @default(false)
+  bannedAt     DateTime?
+  createdAt    DateTime @default(now())
+
+  avatarBlob    Blob?          @relation(fields: [avatarBlobId], references: [id], onDelete: SetNull)
+  sessions      Session[]
+  copies        Copy[]         @relation("owner")
+  ownerships    Ownership[]
+  draws         Draw[]
+  bubbleDays    BubbleDay[]
+  ledger        DropEntry[]
+  sales         Listing[]      @relation("seller")
+  buys          Listing[]      @relation("buyer")
+  tradesSent    Trade[]        @relation("from")
+  tradesGot     Trade[]        @relation("to")
+  friendsA      Friendship[]   @relation("a")
+  friendsB      Friendship[]   @relation("b")
+  visits        Visit[]        @relation("visitor")
+  visited       Visit[]        @relation("host")
+  blocks        Block[]        @relation("blocker")
+  blockedBy     Block[]        @relation("blocked")
+  reportsMade   Report[]       @relation("reporter")
+  reportsGot    Report[]       @relation("target")
+  auctionsLed   Auction[]
+  bids          Bid[]
+  notices       Notice[]
+  devices       DeviceToken[]
+  purchases     Purchase[]
+  actions       PlayerAction[]
+}
+
+model Session {
+  id          String      @id @default(uuid()) @db.Uuid
+  playerId    String      @db.Uuid
+  kind        SessionKind @default(APP)
+  secretHash  String
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime    @default(now())
+  player      Player      @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@index([playerId])
+  @@index([expiresAt])
+}
+
+model LoginCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  emailHash String
+  codeHash  String
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([emailHash, createdAt])
+  @@index([expiresAt])
+}
+
+model Blob {
+  id        String  @id
+  name      String
+  rarity    Rarity
+  color     String
+  swallowedFr String
+  swallowedEn String
+  problemFr String
+  problemEn String
+  position  Int
+  active    Boolean @default(true)
+  /// Image servie par une adresse, pour les blobs arrivés après la sortie de l'app.
+  imageUrl  String?
+  /// Dernier numéro d'exemplaire donné.
+  issued    Int     @default(0)
+
+  copies    Copy[]
+  auctions  Auction[]
+  avatars   Player[]
+}
+
+model Copy {
+  id         String    @id @default(uuid()) @db.Uuid
+  blobId     String
+  number     Int
+  origin     Origin
+  ownerId    String?   @db.Uuid
+  hatchedAt  DateTime  @default(now())
+  acquiredAt DateTime  @default(now())
+  releasedAt DateTime?
+
+  blob       Blob      @relation(fields: [blobId], references: [id])
+  owner      Player?   @relation("owner", fields: [ownerId], references: [id], onDelete: SetNull)
+  owners     Ownership[]
+  draw       Draw?
+  listings   Listing[]
+  offeredIn  Trade[]   @relation("offered")
+  wantedIn   Trade[]   @relation("wanted")
+  auction    Auction?
+
+  @@unique([blobId, number])
+  @@index([ownerId, blobId])
+}
+
+model Ownership {
+  id       String   @id @default(uuid()) @db.Uuid
+  copyId   String   @db.Uuid
+  playerId String?  @db.Uuid
+  since    DateTime @default(now())
+  copy     Copy     @relation(fields: [copyId], references: [id], onDelete: Cascade)
+  player   Player?  @relation(fields: [playerId], references: [id], onDelete: SetNull)
+
+  @@index([copyId, since])
+  @@index([playerId])
+}
+
+model Draw {
+  id        String   @id @default(uuid()) @db.Uuid
+  playerId  String   @db.Uuid
+  copyId    String   @unique @db.Uuid
+  kind      DrawKind
+  day       DateTime @db.Date
+  createdAt DateTime @default(now())
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  copy      Copy     @relation(fields: [copyId], references: [id])
+
+  @@index([playerId, createdAt])
+}
+
+/// La 2e bulle gagnée d'un joueur, pour un jour donné.
+model BubbleDay {
+  playerId String   @db.Uuid
+  day      DateTime @db.Date
+  earnedBy String
+  player   Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@id([playerId, day])
+}
+
+model DropEntry {
+  id        String     @id @default(uuid()) @db.Uuid
+  playerId  String     @db.Uuid
+  delta     Int
+  balance   Int
+  reason    DropReason
+  refId     String?
+  createdAt DateTime   @default(now())
+  player    Player     @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@index([playerId, createdAt])
+}
+
+model Listing {
+  id        String        @id @default(uuid()) @db.Uuid
+  copyId    String        @db.Uuid
+  sellerId  String?       @db.Uuid
+  buyerId   String?       @db.Uuid
+  price     Int
+  rarity    Rarity
+  status    ListingStatus @default(ACTIVE)
+  createdAt DateTime      @default(now())
+  soldAt    DateTime?
+  claimedAt DateTime?
+  copy      Copy          @relation(fields: [copyId], references: [id])
+  seller    Player?       @relation("seller", fields: [sellerId], references: [id], onDelete: SetNull)
+  buyer     Player?       @relation("buyer", fields: [buyerId], references: [id], onDelete: SetNull)
+
+  @@index([copyId])
+  @@index([sellerId, status, createdAt])
+  @@index([buyerId])
+}
+
+model Trade {
+  id         String      @id @default(uuid()) @db.Uuid
+  fromId     String      @db.Uuid
+  toId       String      @db.Uuid
+  offeredId  String      @db.Uuid
+  wantedId   String      @db.Uuid
+  status     TradeStatus @default(PENDING)
+  createdAt  DateTime    @default(now())
+  expiresAt  DateTime
+  resolvedAt DateTime?
+  from       Player      @relation("from", fields: [fromId], references: [id], onDelete: Cascade)
+  to         Player      @relation("to", fields: [toId], references: [id], onDelete: Cascade)
+  offered    Copy        @relation("offered", fields: [offeredId], references: [id])
+  wanted     Copy        @relation("wanted", fields: [wantedId], references: [id])
+
+  @@index([toId, status, createdAt])
+  @@index([fromId, createdAt])
+  @@index([offeredId])
+  @@index([wantedId])
+}
+
+/// Une amitié est une seule ligne, avec aId < bId.
+model Friendship {
+  aId       String   @db.Uuid
+  bId       String   @db.Uuid
+  createdAt DateTime @default(now())
+  a         Player   @relation("a", fields: [aId], references: [id], onDelete: Cascade)
+  b         Player   @relation("b", fields: [bId], references: [id], onDelete: Cascade)
+
+  @@id([aId, bId])
+  @@index([bId])
+}
+
+model Visit {
+  visitorId String   @db.Uuid
+  hostId    String   @db.Uuid
+  day       DateTime @db.Date
+  visitor   Player   @relation("visitor", fields: [visitorId], references: [id], onDelete: Cascade)
+  host      Player   @relation("host", fields: [hostId], references: [id], onDelete: Cascade)
+
+  @@id([visitorId, hostId, day])
+  @@index([hostId])
+  @@index([day])
+}
+
+model Block {
+  blockerId String   @db.Uuid
+  blockedId String   @db.Uuid
+  createdAt DateTime @default(now())
+  blocker   Player   @relation("blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   Player   @relation("blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+model Report {
+  id         String       @id @default(uuid()) @db.Uuid
+  reporterId String?      @db.Uuid
+  targetId   String       @db.Uuid
+  reason     ReportReason
+  status     ReportStatus @default(OPEN)
+  createdAt  DateTime     @default(now())
+  closedAt   DateTime?
+  reporter   Player?      @relation("reporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  target     Player       @relation("target", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([targetId])
+  @@index([reporterId])
+}
+
+model Auction {
+  id          String        @id @default(uuid()) @db.Uuid
+  blobId      String
+  startsAt    DateTime
+  endsAt      DateTime
+  startPrice  Int
+  stepPercent Int
+  enabled     Boolean       @default(false)
+  status      AuctionStatus @default(PLANNED)
+  leaderId    String?       @db.Uuid
+  leadAmount  Int?
+  copyId      String?       @unique @db.Uuid
+  settledAt   DateTime?
+  createdAt   DateTime      @default(now())
+  blob        Blob          @relation(fields: [blobId], references: [id])
+  leader      Player?       @relation(fields: [leaderId], references: [id], onDelete: SetNull)
+  copy        Copy?         @relation(fields: [copyId], references: [id])
+  bids        Bid[]
+
+  @@index([status, startsAt])
+  @@index([leaderId])
+}
+
+model Bid {
+  id        String   @id @default(uuid()) @db.Uuid
+  auctionId String   @db.Uuid
+  playerId  String   @db.Uuid
+  amount    Int
+  createdAt DateTime @default(now())
+  auction   Auction  @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([auctionId, amount])
+  @@index([playerId])
+}
+
+model Notice {
+  id        String     @id @default(uuid()) @db.Uuid
+  playerId  String     @db.Uuid
+  type      NoticeType
+  data      Json
+  createdAt DateTime   @default(now())
+  player    Player     @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@index([playerId, createdAt])
+  @@index([createdAt])
+}
+
+model DeviceToken {
+  token     String   @id
+  playerId  String   @db.Uuid
+  platform  String   @db.VarChar(8)
+  createdAt DateTime @default(now())
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@index([playerId])
+}
+
+model Purchase {
+  id            String   @id @default(uuid()) @db.Uuid
+  /// Gardé sans le joueur après une suppression de compte : un reçu ne sert qu'une fois.
+  playerId      String?  @db.Uuid
+  store         Store
+  transactionId String
+  productId     String
+  copyId        String?  @db.Uuid
+  createdAt     DateTime @default(now())
+  player        Player?  @relation(fields: [playerId], references: [id], onDelete: SetNull)
+
+  @@unique([store, transactionId])
+  @@index([playerId])
+}
+
+/// Réponse gardée d'une action, pour qu'un double appui ne la refasse pas.
+model PlayerAction {
+  playerId  String   @db.Uuid
+  key       String   @db.VarChar(64)
+  name      String
+  response  Json?
+  createdAt DateTime @default(now())
+  player    Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@id([playerId, key])
+  @@index([createdAt])
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model AdminLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  adminId   String   @db.Uuid
+  action    String
+  target    String?
+  details   Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
